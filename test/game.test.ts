@@ -1,0 +1,162 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import type { CheckRequest, CheckResult, OpenPrompt, PromptRequest } from "../src/api.js";
+import { PromptGame, REACTIONS, type Card, type GameOptions, type Score } from "../src/game.js";
+import { CHAIN, MULTI, ORIGINAL, phaseById, type Phase } from "../src/phases.js";
+
+class FakeChannel {
+  readonly cards: Card[] = [];
+
+  constructor(private readonly works = true) {}
+
+  async post(card: Card): Promise<boolean> {
+    if (this.works) this.cards.push(card);
+    return this.works;
+  }
+}
+
+class FakeApi {
+  readonly asked: PromptRequest[] = [];
+  readonly checked: CheckRequest[] = [];
+
+  constructor(private readonly queue: OpenPrompt[], private readonly verdict: (request: CheckRequest) => CheckResult) {}
+
+  async prompts(request: PromptRequest): Promise<OpenPrompt[]> {
+    this.asked.push(request);
+    const next = this.queue.shift();
+    return next ? [next] : [];
+  }
+
+  async check(request: CheckRequest): Promise<CheckResult> {
+    this.checked.push(request);
+    return this.verdict(request);
+  }
+}
+
+const ACCEPT = (request: CheckRequest): CheckResult => ({ ok: true, l: Array.isArray(request.l) ? request.l[0]! : request.l });
+
+function setup(mode: Phase, queue: OpenPrompt[], verdict = ACCEPT, options: Partial<GameOptions> = {}, channel = new FakeChannel()) {
+  const api = new FakeApi(queue, verdict);
+  const scores = new Map<string, Score>();
+  const game = new PromptGame(channel, api, { language: "en-US", mode, notIn: new Map(), scores, retryMs: 10, log: () => {}, ...options });
+  return { channel, api, scores, game };
+}
+
+function guess(name: string, text: string, reactions: string[] = []) {
+  return { userId: name, name, text, react: (emoji: string) => void reactions.push(emoji) };
+}
+
+async function until(done: () => boolean): Promise<void> {
+  for (let i = 0; i < 200 && !done(); i++) await new Promise((resolve) => setTimeout(resolve, 5));
+  assert.ok(done(), "timed out");
+}
+
+test("a chain solve scores the letters past four, and the next chain prompt follows the solved word", async () => {
+  const { channel, api, scores, game } = setup(CHAIN, [{ p: "AN", c: 10 }, { p: "NA", c: 8 }]);
+  game.start();
+  await until(() => channel.cards.length === 1);
+  const reactions: string[] = [];
+  await game.guess(guess("ada", "bananas", reactions));
+  await until(() => channel.cards.length === 2);
+  assert.deepEqual(reactions, [REACTIONS.ok]);
+  assert.deepEqual(api.checked[0], { l: "en-US", w: "bananas", p: "AN", chain: "random" });
+  assert.equal(api.asked[1]?.chain, "random");
+  assert.equal(api.asked[1]?.after, "BANANAS");
+  assert.deepEqual(api.asked[1]?.exclude, ["AN"]);
+  assert.deepEqual(channel.cards[1]?.lastSolve, { name: "ada", word: "BANANAS", points: 3 });
+  assert.equal(channel.cards[1]?.text, "# NA");
+  assert.equal(scores.get("ada")?.points, 3);
+  game.stop();
+});
+
+test("a word played earlier in a chain is a miss and never reaches the API", async () => {
+  const { channel, api, game } = setup(CHAIN, [{ p: "AN", c: 10 }, { p: "NA", c: 8 }]);
+  game.start();
+  await until(() => channel.cards.length === 1);
+  await game.guess(guess("ada", "banana"));
+  await until(() => channel.cards.length === 2);
+  const reactions: string[] = [];
+  await game.guess(guess("bo", "banana", reactions));
+  assert.deepEqual(reactions, [REACTIONS.no]);
+  assert.equal(api.checked.length, 1);
+  await game.guess(guess("cy", "nachos"));
+  assert.equal(api.checked.length, 2);
+  game.stop();
+});
+
+test("a word that breaks the prompt's rules is a miss without asking the API, and lipogram pays double", async () => {
+  const { channel, api, scores, game } = setup(phaseById("lipogram")!, [{ p: "AN!E", parts: ["AN"], ban: "E", c: 10 }, { p: "OR!E", parts: ["OR"], ban: "E", c: 10 }]);
+  game.start();
+  await until(() => channel.cards.length === 1);
+  assert.equal(channel.cards[0]?.text, "# AN\n## E̸");
+  assert.equal(channel.cards[0]?.thumbnail, null);
+  const broke: string[] = [];
+  const unrelated: string[] = [];
+  await game.guess(guess("ada", "planet", broke));
+  await game.guess(guess("bo", "hello", unrelated));
+  assert.deepEqual(broke, [REACTIONS.no]);
+  assert.deepEqual(unrelated, []);
+  assert.equal(api.checked.length, 0);
+  await game.guess(guess("cy", "banana"));
+  assert.deepEqual(api.checked[0], { l: "en-US", w: "banana", p: "AN!E", scenario: "lipogram" });
+  assert.equal(scores.get("cy")?.points, 4);
+  game.stop();
+});
+
+test("four misses warn, the fifth blocks the player, and ten misses on one prompt skip it", async () => {
+  const { channel, api, game } = setup(phaseById("lipogram")!, [{ p: "AN!E", parts: ["AN"], ban: "E", c: 10 }, { p: "OR!E", parts: ["OR"], ban: "E", c: 10 }]);
+  game.start();
+  await until(() => channel.cards.length === 1);
+  const reactions: string[] = [];
+  for (const word of ["planet", "anemone", "banner", "manner", "lantern"]) await game.guess(guess("ada", word, reactions));
+  assert.deepEqual(reactions, [REACTIONS.no, REACTIONS.no, REACTIONS.no, REACTIONS.last, REACTIONS.blocked]);
+  await game.guess(guess("ada", "banana", reactions));
+  assert.equal(reactions.length, 5);
+  assert.equal(api.checked.length, 0);
+  for (const name of ["bo", "cy", "di", "ed"]) await game.guess(guess(name, "planet"));
+  assert.equal(channel.cards.length, 1);
+  await game.guess(guess("fay", "planet"));
+  await until(() => channel.cards.length === 2);
+  assert.equal(channel.cards[1]?.text, "# OR\n## E̸");
+  assert.equal(channel.cards[1]?.lastSolve, null);
+  game.stop();
+});
+
+test("a single prompt mode keeps its prompt every turn and refuses repeats", async () => {
+  const { channel, api, game } = setup(phaseById("single-prompt-500")!, [{ p: "AN", c: 400 }, { p: "XQ", c: 3 }]);
+  game.start();
+  await until(() => channel.cards.length === 1);
+  await game.guess(guess("ada", "banana"));
+  await until(() => channel.cards.length === 2);
+  assert.equal(channel.cards[1]?.text, "# AN");
+  assert.equal(api.asked.length, 1);
+  await game.guess(guess("bo", "banana"));
+  assert.equal(api.checked.length, 1);
+  await game.guess(guess("cy", "bandana"));
+  await until(() => channel.cards.length === 3);
+  assert.deepEqual(api.checked[1], { l: "en-US", w: "bandana", p: "AN", scenario: "single-prompt-500" });
+  game.stop();
+});
+
+test("a multi language game folds accents, shows the letter variants and asks every language the word fits", async () => {
+  const { channel, api, game } = setup(ORIGINAL, [{ p: "ET", c: 900 }], ACCEPT, { language: MULTI });
+  game.start();
+  await until(() => channel.cards.length === 1);
+  assert.equal(api.asked[0]?.l, "en-US");
+  assert.equal(channel.cards[0]?.text, "# ET\n-# E Ę É Ě  ·  T Ț Ť");
+  await game.guess(guess("ada", "été"));
+  const request = api.checked[0]!;
+  assert.equal(request.p, undefined);
+  assert.ok(Array.isArray(request.l) && request.l.includes("fr-FR") && request.l.includes("tr-TR"));
+  await until(() => api.asked.length >= 2);
+  game.stop();
+});
+
+test("a channel the bot can't post in stops the game", async () => {
+  let closed = 0;
+  const { game } = setup(ORIGINAL, [{ p: "AN", c: 900 }], ACCEPT, { onClosed: () => closed++ }, new FakeChannel(false));
+  game.start();
+  await until(() => closed === 1);
+  await game.guess(guess("ada", "banana"));
+  assert.equal(closed, 1);
+});

@@ -1,0 +1,25 @@
+{
+  "name": "wordbomb-prompt-bot",
+  "version": "1.0.0",
+  "private": true,
+  "description": "A Discord bot that runs Word Bomb's prompt game in a channel, with prompts and solve checks from the Word Bomb Dictionary API",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "start": "node --env-file-if-exists=.env --import tsx bot.ts",
+    "dev": "node --env-file-if-exists=.env --watch --import tsx bot.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --import tsx --test test/*.test.ts"
+  },
+  "dependencies": {
+    "discord.js": "^14.17.3",
+    "tsx": "^4.19.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.8.4",
+    "typescript": "^5.9.0"
+  }
+}
