@@ -70,14 +70,6 @@ A Dictionary API key allows 30 calls a minute on each route, and 5,000 prompts a
 
 Follow the Dictionary API rules you accepted with your key: one key per person, nothing that helps anyone cheat in Word Bomb, and no copying the dictionary.
 
-## Tests
-
-```sh
-npm test
-```
-
-They play turns against a fake channel and a fake API: chain prompts following the solve, repeats, misses and skips, Single Prompt, Lipogram's double points, Multi Language and a channel the bot can't post in.
-
 ## License
 
 MIT
