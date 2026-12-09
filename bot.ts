@@ -18,6 +18,7 @@ import { PromptGame, type Card, type Score, type Table } from "./src/game.js";
 import { ALL_PHASES, LANGUAGES, MULTI, phaseById, playable } from "./src/phases.js";
 
 const IMAGE_FILE = "plate.jpg";
+const SCENARIOS_RETRY_MS = 60 * 1000;
 
 const token = process.env.DISCORD_TOKEN;
 const apiKey = process.env.WORDBOMB_API_KEY;
@@ -27,8 +28,10 @@ if (!token || !apiKey) {
 }
 
 const api = new DictionaryApi(apiKey);
-const notIn = new Map((await api.scenarios()).map((scenario) => [scenario.name, scenario.notIn ?? []]));
+const notIn = new Map<string, string[]>();
+let scenariosLoading: Promise<void> | null = null;
 const games = new Map<string, PromptGame>();
+const starting = new Set<string>();
 const scores = new Map<string, Map<string, Score>>();
 
 const commands = [
@@ -51,6 +54,20 @@ const commands = [
     ),
   new SlashCommandBuilder().setName("leaderboard").setDescription("Prompt game points in this server").setContexts(InteractionContextType.Guild),
 ];
+
+function loadScenarios(): Promise<void> {
+  scenariosLoading ??= api
+    .scenarios()
+    .then((list) => {
+      notIn.clear();
+      for (const scenario of list) notIn.set(scenario.name, scenario.notIn ?? []);
+    })
+    .catch((error) => console.error("[prompt-bot] scenario list failed:", error))
+    .finally(() => {
+      scenariosLoading = null;
+    });
+  return scenariosLoading;
+}
 
 function scoresOf(guildId: string): Map<string, Score> {
   let guild = scores.get(guildId);
@@ -142,6 +159,10 @@ async function startOrStop(interaction: ChatInputCommandInteraction): Promise<vo
     await deny(interaction, "Only admins can do that.");
     return;
   }
+  if (starting.has(channelId)) {
+    await deny(interaction, "A game is already starting here.");
+    return;
+  }
   const running = games.get(channelId);
   if (running) {
     running.stop();
@@ -158,18 +179,24 @@ async function startOrStop(interaction: ChatInputCommandInteraction): Promise<vo
     await deny(interaction, "I need to send embeds and files, read and react in this channel.");
     return;
   }
-  await interaction.deferReply();
-  const game = new PromptGame(channelTable(channel, interaction), api, {
-    language,
-    mode,
-    notIn,
-    scores: scoresOf(interaction.guildId),
-    onClosed: () => {
-      if (games.get(channelId) === game) games.delete(channelId);
-    },
-  });
-  games.set(channelId, game);
-  game.start();
+  const guildId = interaction.guildId;
+  starting.add(channelId);
+  try {
+    await interaction.deferReply();
+    const game = new PromptGame(channelTable(channel, interaction), api, {
+      language,
+      mode,
+      notIn,
+      scores: scoresOf(guildId),
+      onClosed: () => {
+        if (games.get(channelId) === game) games.delete(channelId);
+      },
+    });
+    games.set(channelId, game);
+    await game.start();
+  } finally {
+    starting.delete(channelId);
+  }
 }
 
 async function leaderboard(interaction: ChatInputCommandInteraction): Promise<void> {
@@ -198,10 +225,14 @@ function onMessage(message: Message): void {
 
 const client = new Client({ intents: [GatewayIntentBits.Guilds, GatewayIntentBits.GuildMessages, GatewayIntentBits.MessageContent] });
 
-client.once(Events.ClientReady, async (ready) => {
-  await ready.application.commands.set(commands.map((command) => command.toJSON()));
-  console.log(`[prompt-bot] ${ready.user.tag} is ready, run /prompt in a channel`);
+client.once(Events.ClientReady, (ready) => {
+  ready.application.commands
+    .set(commands.map((command) => command.toJSON()))
+    .then(() => console.log(`[prompt-bot] ${ready.user.tag} is ready, run /prompt in a channel`))
+    .catch((error) => console.error("[prompt-bot] registering commands failed:", error));
 });
+
+client.on(Events.Error, (error) => console.error("[prompt-bot] client error:", error));
 
 client.on(Events.InteractionCreate, (interaction) => {
   if (!interaction.isChatInputCommand()) return;
@@ -211,4 +242,8 @@ client.on(Events.InteractionCreate, (interaction) => {
 
 client.on(Events.MessageCreate, onMessage);
 
+await loadScenarios();
+setInterval(() => {
+  if (notIn.size === 0) void loadScenarios();
+}, SCENARIOS_RETRY_MS);
 await client.login(token);

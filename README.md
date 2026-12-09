@@ -59,7 +59,7 @@ You need Node 22.12 or newer.
 - Every turn asks `/v1/prompts` with the mode's scenario (or `chain: "random"`), the turn (Original prompts get harder across its 50), the last 200 prompts in `exclude` so none come back, and in Chain the last solve as `after`.
 - A word reaches `/v1/check` only once it passes the prompt's rules in `src/rules.ts`, so chat doesn't spend your checks. In Multi Language the bot judges the prompt itself and asks `/v1/check` only which of the languages take the word.
 - The API never tracks played words, so the game keeps its own list for Chain and Single Prompt.
-- License plate pictures are uploaded with the message, so the picture's link doesn't give the letters away.
+- License plate pictures are uploaded with the message, so the picture's link doesn't give the letters away. If the download fails, the bot falls back to the link.
 - Games and points live in memory and start over when the process restarts.
 
 ## Limits

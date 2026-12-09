@@ -18,6 +18,7 @@ export interface Judged {
 }
 
 const KEEPS_ACCENTS = new Set(["sv-SE", "tr-TR", "fi", "ru", "ar", "ro", "pl", "uk", "cs", "ja", "vi"]);
+const WHOLE_LETTERS: Record<string, string> = { "ẞ": "SS", "Æ": "AE", "Œ": "OE", "Ø": "O", "Ł": "L" };
 const REAL_TURNS = 500;
 const LENGTH_FREE = 4;
 const MAX_POINTS = 45;
@@ -25,7 +26,10 @@ const MAX_POINTS = 45;
 export function normalizeWord(word: string, locale: string): string {
   const upper = word.trim().toLocaleUpperCase(locale);
   if (KEEPS_ACCENTS.has(locale)) return upper.normalize("NFC");
-  return foldLatin(upper);
+  return upper
+    .replace(/[ẞÆŒØŁ]/g, (letter) => WHOLE_LETTERS[letter]!)
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "");
 }
 
 export function foldLatin(word: string): string {

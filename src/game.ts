@@ -82,6 +82,7 @@ export class PromptGame {
   private advancing: Promise<void> | null = null;
   private queued = false;
   private readonly wakers = new Set<() => void>();
+  private settled: (() => void) | null = null;
 
   constructor(private readonly table: Table, private readonly dictionary: Dictionary, private readonly options: GameOptions) {
     this.locales = gameLocales(options.language);
@@ -89,14 +90,17 @@ export class PromptGame {
     this.phase = options.mode ?? phaseAt(this.phaseIndex, options.language, options.notIn);
   }
 
-  start(): void {
+  start(): Promise<void> {
+    const ready = new Promise<void>((resolve) => (this.settled = resolve));
     this.advance();
+    return ready;
   }
 
   stop(): void {
     if (this.closed) return;
     this.closed = true;
     this.turnOpen = false;
+    this.settle();
     for (const wake of [...this.wakers]) wake();
     this.options.onClosed?.();
   }
@@ -197,6 +201,7 @@ export class PromptGame {
       .catch((error) => this.log(error))
       .finally(() => {
         this.advancing = null;
+        this.settle();
         if (!this.queued) return;
         this.queued = false;
         this.advance();
@@ -216,6 +221,7 @@ export class PromptGame {
       const rule = await this.nextRule();
       if (this.closed) return;
       if (!rule) {
+        this.settle();
         await this.sleep(this.options.retryMs ?? RETRY_MS);
         continue;
       }
@@ -294,6 +300,11 @@ export class PromptGame {
       lastSolve: this.lastSolve,
       footer,
     };
+  }
+
+  private settle(): void {
+    this.settled?.();
+    this.settled = null;
   }
 
   private sleep(ms: number): Promise<void> {

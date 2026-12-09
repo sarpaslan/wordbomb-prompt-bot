@@ -160,3 +160,16 @@ test("a channel the bot can't post in stops the game", async () => {
   await game.guess(guess("ada", "banana"));
   assert.equal(closed, 1);
 });
+
+test("a Hindi game keeps vowel signs, so a word with the prompt's syllable is checked and solved", async () => {
+  const { channel, api, game } = setup(ORIGINAL, [{ p: "कि", c: 900 }, { p: "जन", c: 900 }], ACCEPT, { language: "hi" });
+  await game.start();
+  assert.equal(channel.cards.length, 1);
+  const reactions: string[] = [];
+  await game.guess(guess("ada", "किताब", reactions));
+  await until(() => channel.cards.length === 2);
+  assert.deepEqual(reactions, [REACTIONS.ok]);
+  assert.deepEqual(api.checked[0], { l: "hi", w: "किताब", p: "कि" });
+  assert.equal(channel.cards[1]?.lastSolve?.word, "किताब");
+  game.stop();
+});
