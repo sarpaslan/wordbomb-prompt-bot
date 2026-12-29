@@ -20,6 +20,7 @@ export interface Judged {
 const KEEPS_ACCENTS = new Set(["sv-SE", "tr-TR", "fi", "ru", "ar", "ro", "pl", "uk", "cs", "ja", "vi"]);
 const WHOLE_LETTERS: Record<string, string> = { "ẞ": "SS", "Æ": "AE", "Œ": "OE", "Ø": "O", "Ł": "L" };
 const FOREIGN_TO_SWEDISH = /[\u00c0-\u00c3\u00c7-\u00d5\u00d9-\u00e3\u00e7-\u00f5\u00f9-\u024f\u0300-\u036f\u1e00-\u1eff]/g;
+const HINDI_LETTER = /^.|(?<!.\u094d)[^\u0901-\u0903\u093c\u093e-\u0943\u0947-\u0949\u094b-\u094d]/gsu;
 const REAL_TURNS = 500;
 const LENGTH_FREE = 4;
 const MAX_POINTS = 45;
@@ -98,11 +99,15 @@ function containsParts(target: string, rule: Rule): boolean {
   return fitsPrompt(target, first, rule.edge) && rest.every((part) => target.includes(part));
 }
 
-function meetsRule(target: string, form: string, rule: Rule): boolean {
-  const letters = Array.from(form).length;
-  if (rule.length && letters !== rule.length) return false;
-  if (rule.minLength && letters < rule.minLength) return false;
-  if (rule.maxLength && letters > rule.maxLength) return false;
+function letterCount(word: string, locale: string): number {
+  return (locale === "hi" ? word.match(HINDI_LETTER) ?? [] : Array.from(word)).length;
+}
+
+function meetsRule(target: string, form: string, rule: Rule, locale: string): boolean {
+  if (rule.length && letterCount(form, locale) !== rule.length) return false;
+  const characters = Array.from(form).length;
+  if (rule.minLength && characters < rule.minLength) return false;
+  if (rule.maxLength && characters > rule.maxLength) return false;
   if (rule.banned && Array.from(rule.banned).some((letter) => target.includes(letter))) return false;
   return true;
 }
@@ -114,7 +119,7 @@ export function judge(raw: string, rule: Rule, locales: string[]): Judged {
     const form = normalizeWord(raw, locale);
     const target = locales.length > 1 ? foldLatin(form) : form;
     if (!containsParts(target, rule)) continue;
-    if (meetsRule(target, form, rule)) forms.set(locale, form);
+    if (meetsRule(target, form, rule, locale)) forms.set(locale, form);
     else broke = true;
   }
   return { forms, broke };

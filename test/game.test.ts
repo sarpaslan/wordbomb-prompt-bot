@@ -216,3 +216,23 @@ test("a Hindi game keeps vowel signs, so a word with the prompt's syllable is ch
   assert.equal(channel.cards[1]?.lastSolve?.word, "किताब");
   game.stop();
 });
+
+test("an exact length in Hindi counts vowel signs and joined consonants with their letter, a minimum counts every character", async () => {
+  const played: [string, OpenPrompt, string][] = [
+    ["size-limit", { p: "ओगी=6", parts: ["ओगी"], length: 6, c: 2 }, "उकटवाओगी"],
+    ["size-limit", { p: "ओगी=6", parts: ["ओगी"], length: 6, c: 2 }, "अघाओगी"],
+    ["long-word-preset", { p: "ओगी", min: 8, c: 900 }, "उकटवाओगी"],
+    ["long-word-preset", { p: "ओगी", min: 8, c: 900 }, "अघाओगी"],
+  ];
+  const reactions: string[] = [];
+  const checked: string[] = [];
+  for (const [mode, prompt, word] of played) {
+    const { api, game } = setup(phaseById(mode)!, [prompt], ACCEPT, { language: "hi" });
+    await game.start();
+    await game.guess(guess("ada", word, reactions));
+    game.stop();
+    checked.push(...api.checked.map((request) => request.w));
+  }
+  assert.deepEqual(reactions, [REACTIONS.ok, REACTIONS.no, REACTIONS.ok, REACTIONS.no]);
+  assert.deepEqual(checked, ["उकटवाओगी", "उकटवाओगी"]);
+});
