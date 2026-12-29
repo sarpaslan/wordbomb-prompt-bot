@@ -2,7 +2,7 @@ import type { CheckRequest, CheckResult, OpenPrompt, PromptRequest } from "./api
 import { blocksRepeats, gameLocales, phaseAt, playable, ROTATION, type Phase } from "./phases.js";
 import { apiTurn, judge, normalizeWord, plainSpelling, ruleOf, ruleText, wordPoints, type Rule } from "./rules.js";
 
-const WORD_PATTERN = /^[\p{L}\p{M}'-]{2,45}$/u;
+const WORD_PATTERN = /^[\p{L}\p{M}'·-]{2,45}$/u;
 const USER_GAP_MS = 350;
 const RETRY_MS = 30_000;
 const FALLBACKS = 3;

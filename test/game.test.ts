@@ -185,6 +185,16 @@ test("a word in a spelling the dictionary folds still finds its prompt and is so
   }
 });
 
+test("a Catalan word with a middle dot is checked and solved", async () => {
+  const { channel, api, game } = setup(ORIGINAL, [{ p: "LEG", c: 900 }, { p: "L·L", c: 900 }], ACCEPT, { language: "ca-CA" });
+  await game.start();
+  await game.guess(guess("ada", "col·legi"));
+  await until(() => channel.cards.length === 2);
+  assert.deepEqual(api.checked[0], { l: "ca-CA", w: "col·legi", p: "LEG" });
+  assert.equal(channel.cards[1]?.lastSolve?.word, "COL·LEGI");
+  game.stop();
+});
+
 test("a channel the bot can't post in stops the game", async () => {
   let closed = 0;
   const { game } = setup(ORIGINAL, [{ p: "AN", c: 900 }], ACCEPT, { onClosed: () => closed++ }, new FakeChannel(false));
