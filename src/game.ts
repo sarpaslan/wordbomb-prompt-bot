@@ -1,6 +1,6 @@
 import type { CheckRequest, CheckResult, OpenPrompt, PromptRequest } from "./api.js";
 import { blocksRepeats, gameLocales, phaseAt, playable, ROTATION, type Phase } from "./phases.js";
-import { apiTurn, judge, normalizeWord, ruleOf, ruleText, wordPoints, type Rule } from "./rules.js";
+import { apiTurn, judge, normalizeWord, plainSpelling, ruleOf, ruleText, wordPoints, type Rule } from "./rules.js";
 
 const WORD_PATTERN = /^[\p{L}\p{M}'-]{2,45}$/u;
 const USER_GAP_MS = 350;
@@ -107,7 +107,7 @@ export class PromptGame {
 
   async guess(guess: Guess): Promise<void> {
     if (this.closed || !this.turnOpen || this.isBlocked(guess.userId)) return;
-    const raw = guess.text.trim().replace(/\s+/g, "-");
+    const raw = plainSpelling(guess.text).trim().replace(/\s+/g, "-");
     if (!WORD_PATTERN.test(raw)) return;
     const { forms, broke } = judge(raw, this.rule, this.locales);
     if (forms.size === 0) {

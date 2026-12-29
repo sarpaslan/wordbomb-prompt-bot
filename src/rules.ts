@@ -23,6 +23,14 @@ const REAL_TURNS = 500;
 const LENGTH_FREE = 4;
 const MAX_POINTS = 45;
 
+export function plainSpelling(text: string): string {
+  return text
+    .normalize("NFC")
+    .replace(/\p{Cf}/gu, "")
+    .replace(/[\u2018\u2019\u02BC]/g, "'")
+    .replace(/[\u2010-\u2015\u2212]/g, "-");
+}
+
 export function normalizeWord(word: string, locale: string): string {
   const upper = word.trim().toLocaleUpperCase(locale);
   if (KEEPS_ACCENTS.has(locale)) return upper.normalize("NFC");

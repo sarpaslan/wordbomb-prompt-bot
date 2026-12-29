@@ -152,6 +152,18 @@ test("a multi language game folds accents, shows the letter variants and asks ev
   game.stop();
 });
 
+test("a word typed with a phone keyboard's curly apostrophe or dash is checked with the plain one", async () => {
+  const { channel, api, game } = setup(ORIGINAL, [{ p: "AN", c: 900 }, { p: "KN", c: 900 }, { p: "AN", c: 900 }]);
+  await game.start();
+  await game.guess(guess("ada", "can\u2019t"));
+  await until(() => channel.cards.length === 2);
+  await game.guess(guess("bo", "well\u2010known"));
+  await until(() => channel.cards.length === 3);
+  assert.deepEqual(api.checked.map((request) => request.w), ["can't", "well-known"]);
+  assert.equal(channel.cards[1]?.lastSolve?.word, "CAN'T");
+  game.stop();
+});
+
 test("a channel the bot can't post in stops the game", async () => {
   let closed = 0;
   const { game } = setup(ORIGINAL, [{ p: "AN", c: 900 }], ACCEPT, { onClosed: () => closed++ }, new FakeChannel(false));
