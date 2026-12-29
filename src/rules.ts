@@ -19,6 +19,7 @@ export interface Judged {
 
 const KEEPS_ACCENTS = new Set(["sv-SE", "tr-TR", "fi", "ru", "ar", "ro", "pl", "uk", "cs", "ja", "vi"]);
 const WHOLE_LETTERS: Record<string, string> = { "ẞ": "SS", "Æ": "AE", "Œ": "OE", "Ø": "O", "Ł": "L" };
+const FOREIGN_TO_SWEDISH = /[\u00c0-\u00c3\u00c7-\u00d5\u00d9-\u00e3\u00e7-\u00f5\u00f9-\u024f\u0300-\u036f\u1e00-\u1eff]/g;
 const REAL_TURNS = 500;
 const LENGTH_FREE = 4;
 const MAX_POINTS = 45;
@@ -31,13 +32,36 @@ export function plainSpelling(text: string): string {
     .replace(/[\u2010-\u2015\u2212]/g, "-");
 }
 
+function dictionarySpelling(word: string, locale: string): string {
+  switch (locale) {
+    case "ru":
+      return word.replace(/Ё/g, "Е");
+    case "ro":
+      return word.replace(/Ş/g, "Ș").replace(/Ţ/g, "Ț");
+    case "ar":
+      return word
+        .replace(/\u0649[\u0654\u0674]/g, "\u064A")
+        .replace(/\u0624/g, "\u0648")
+        .replace(/\u0626/g, "\u064A")
+        .replace(/[\u064B-\u065F\u0670-\u0674\u06E4\u0640]/g, "")
+        .replace(/\u06A9/g, "\u0643")
+        .replace(/[\u0622\u0623\u0625]/g, "\u0627")
+        .replace(/[\uFEF5-\uFEFC]/g, "\u0644\u0627");
+    case "sv-SE":
+    case "fi":
+      return word.replace(FOREIGN_TO_SWEDISH, (letter) => letter.normalize("NFD").replace(/[\u0300-\u036f]/g, ""));
+    default:
+      return word;
+  }
+}
+
 export function normalizeWord(word: string, locale: string): string {
   const upper = word.trim().toLocaleUpperCase(locale);
-  if (KEEPS_ACCENTS.has(locale)) return upper.normalize("NFC");
+  if (KEEPS_ACCENTS.has(locale)) return dictionarySpelling(upper.normalize("NFC"), locale);
   return upper
-    .replace(/[ẞÆŒØŁ]/g, (letter) => WHOLE_LETTERS[letter]!)
     .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "");
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[ẞÆŒØŁ]/g, (letter) => WHOLE_LETTERS[letter]!);
 }
 
 export function foldLatin(word: string): string {

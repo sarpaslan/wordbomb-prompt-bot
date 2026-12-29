@@ -164,6 +164,27 @@ test("a word typed with a phone keyboard's curly apostrophe or dash is checked w
   game.stop();
 });
 
+test("a word in a spelling the dictionary folds still finds its prompt and is solved", async () => {
+  const typed: [string, string, string, string][] = [
+    ["ru", "ЕЛ", "ёлка", "ЕЛКА"],
+    ["ar", "\u0627\u0643", "\u0623\u0643\u0644", "\u0627\u0643\u0644"],
+    ["ro", "ȚĂ", "via\u0163\u0103", "VIAȚĂ"],
+    ["sv-SE", "DE", "idé", "IDE"],
+    ["fi", "ÅNG", "ångström", "ÅNGSTRÖM"],
+    ["fi", "FE", "café", "CAFE"],
+    ["fr-FR", "COE", "cœur", "COEUR"],
+  ];
+  for (const [language, p, text, word] of typed) {
+    const { channel, api, game } = setup(ORIGINAL, [{ p, c: 900 }, { p, c: 900 }], ACCEPT, { language });
+    await game.start();
+    await game.guess(guess("ada", text));
+    assert.equal(api.checked.length, 1, `${language} ${text}`);
+    await until(() => channel.cards.length === 2);
+    assert.equal(channel.cards[1]?.lastSolve?.word, word);
+    game.stop();
+  }
+});
+
 test("a channel the bot can't post in stops the game", async () => {
   let closed = 0;
   const { game } = setup(ORIGINAL, [{ p: "AN", c: 900 }], ACCEPT, { onClosed: () => closed++ }, new FakeChannel(false));
